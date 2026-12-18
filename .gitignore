@@ -6,3 +6,5 @@ state/
 *.log
 .env
 .env.*
+backup_v1/
+requirements.lock.txt

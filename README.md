@@ -2,16 +2,17 @@
 
 A local **Model Context Protocol (MCP) server** that lets Claude Code hand downloads to **Internet Download Manager (IDM)** on Windows, return immediately, and verify completion in the background.
 
-**Experimental first release.** This is an MCP server, not a Claude skill. It is an independent project, unaffiliated with IDM, Tonec, or Anthropic. IDM is not included.
+**Version 2.** This is an MCP server, not a Claude skill. It is an independent project, unaffiliated with IDM, Tonec, or Anthropic. IDM is not included.
 
 ## What it does
 
-- Starts direct HTTP/HTTPS downloads through IDM's COM API with its confirmation-suppression flag.
-- Uses a detached observer, with no mouse control, simulated clicks or opening downloaded files.
-- Confirms a new IDM download entry before reporting acceptance.
-- Reads IDM's reported bytes and speed, and shows whether the observer is still updating.
-- Verifies IDM's completed status, full byte counts, final file size and exclusive-open availability. Optionally verifies a published SHA-256 checksum before marking complete.
-- Rejects existing/tracked destination files and an active transfer for the exact same URL.
+- Starts direct HTTP/HTTPS downloads through IDM's COM API (no confirmation prompt, no mouse or clicks).
+- **No IDM? It tells you** ("This PC doesn't have IDM installed...") and uses curl instead.
+- **Live progress:** percent, downloaded/total, speed, time left, seconds since the last new byte, and a one-line plain summary.
+- **Stuck detection:** no new bytes for `stall_seconds` (default 60) counts as stalled. It retries automatically (default 3 times), then switches from IDM to curl, then reports a clear failure.
+- `retry_download` (resume or `fresh_start`, optionally on the other engine) and `cancel_download`.
+- Verifies IDM completed status, byte counts, final size, exclusive-open availability, and optionally a published SHA-256.
+- The background waiter prints progress every 30 s and exits on complete, failed or cancelled, or with `STUCK:` if the observer itself dies.
 
 ## Requirements
 
@@ -39,10 +40,14 @@ For another MCP client, configure stdio with the absolute path to `.venv\Scripts
 
 | Tool | Purpose |
 | --- | --- |
-| `start_download` | Takes a direct URL, an absolute new destination file path, optional `expected_bytes` and optional `expected_sha256`; returns immediately with a task ID. |
-| `check_status` | Returns the latest tracked IDM progress, final-file presence and observer freshness. |
-| `verify_completion` | Rechecks completed status, identity, byte counts and final-file checks. |
-| `list_downloads` | Lists up to 100 downloads created by this MCP, newest first. |
+| `check_idm` | Is IDM installed? Version, path, and whether curl fallback exists. |
+| `start_download` | URL, absolute new destination, optional `expected_bytes`, `expected_sha256`, `engine_choice` (auto/idm/curl), `stall_seconds`, `max_retries`, `allow_curl_fallback`. Returns immediately. |
+| `check_status` | Percent, speed, ETA, stall flag, retries, recent events, plain summary, observer health. |
+| `retry_download` | Restart a failed, cancelled or frozen task; resume or fresh start; same or other engine. |
+| `cancel_download` | Stop a task (curl stops at once; for IDM the entry itself must be stopped in IDM). |
+| `verify_completion` | Recheck a finished file. |
+| `list_downloads` | Up to 100 tasks with summaries (`active_only` option). URLs are never shown. |
+| `clean_up` | Remove old finished task records (never touches downloaded files). |
 
 Example request to Claude:
 
@@ -58,9 +63,9 @@ Do not run the waiter in a foreground tool call or replace the background parame
 
 - Completion uses an **undocumented IDM registry layout**. Completed status `3` was checked against real completed downloads on IDM 6.43 build 18. Other versions need testing. Unknown status or missing/ambiguous identity does not count as completion.
 - Flags request silent operation, but this cannot guarantee every website or IDM configuration works without prompts. If IDM renames the destination, asks for authentication, or cannot accept a link, the MCP does not click through or guess success.
-- Pause, resume, cancel, queue-wide controls, browser login/cookies and custom headers are not implemented. Closing this server does not stop IDM. Use IDM itself to manage existing transfers.
+- Pausing or stopping an entry inside IDM, queue-wide controls, browser login/cookies and custom headers are not implemented. Closing this server does not stop IDM. Use IDM itself to manage existing transfers.
 - Exact-URL duplicate checks do not recognize different signed links to the same content. Simultaneous external IDM submissions can still cause ambiguity. Do not run multiple copies of the same download.
-- A stalled, paused or interrupted IDM entry can remain `not_complete`; it is never promoted to success merely because time passed. The observer must be stopped separately if no longer needed.
+- IDM's own progress and "download complete" windows are IDM options (Options > Downloads); this MCP does not change IDM settings.
 - Small real transfers and completion verification have passed locally. Full large-file completion still needs independent validation.
 
 ## Configuration and privacy
