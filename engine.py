@@ -121,9 +121,31 @@ def entry(identity):
             url = get('Url0')
             return {'entry_id': identity, 'source_hash': hashlib.sha256(url.encode()).hexdigest() if isinstance(url, str) else None,
                     'raw_status': integer('Status'), 'total_bytes': integer('FileSize'), 'downloaded_bytes': integer('Downloaded'),
-                    'speed_bytes_per_second': integer('Speed'), 'log_path': get('LogFileName')}
+                    'speed_bytes_per_second': integer('Speed'), 'log_path': get('LogFileName'), 'local_path': get('LocalPath')}
     except OSError:
         return None
+
+
+def idm_temp_bytes(observed):
+    """Bytes IDM has really written to its temp folder (fresher than the registry)."""
+    folder = observed.get('local_path') if observed else None
+    if not folder or not os.path.isdir(folder):
+        return None
+    try:
+        return sum(e.stat().st_size for e in os.scandir(folder) if e.is_file() and not e.name.endswith('.log'))
+    except OSError:
+        return None
+
+
+def idm_log_tail(observed, lines=3):
+    path = observed.get('log_path') if observed else None
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - 2000))
+            text = f.read().decode('utf-8', 'replace').splitlines()
+        return [l.strip() for l in text if l.strip() and not l.startswith('Time:')][-lines:]
+    except (OSError, TypeError):
+        return []
 
 
 def exclusively_available(path):
@@ -334,9 +356,14 @@ class Observer:
             if observed['source_hash'] != self.rec['source_hash']:
                 return 'The IDM entry now points at a different link'
             total = self.rec.get('expected_bytes') or observed.get('total_bytes')
-            prog = self.tracker.update(observed.get('downloaded_bytes'), total, observed.get('speed_bytes_per_second'))
+            done = observed.get('downloaded_bytes')
+            temp = idm_temp_bytes(observed) if observed['raw_status'] != 3 else None
+            if temp is not None and (done is None or temp > done):
+                done = temp
+            prog = self.tracker.update(done, total, observed.get('speed_bytes_per_second'))
+            self.rec['idm_log_tail'] = idm_log_tail(observed)
             self.rec['progress'] = prog
-            self.rec['idm'] = {k: v for k, v in observed.items() if k not in ('source_hash', 'log_path')}
+            self.rec['idm'] = {k: v for k, v in observed.items() if k not in ('source_hash', 'log_path', 'local_path')}
             ok, reason = verification(self.rec, observed)
             self.rec['verification_reason'] = reason
             if ok:
@@ -344,7 +371,8 @@ class Observer:
             if observed['raw_status'] == 3:
                 return 'IDM says finished but the check failed: ' + reason
             if prog['stalled']:
-                return f'stalled: no new bytes for {human_time(prog["seconds_since_progress"])}'
+                hint = ' (IDM log: ' + ' / '.join(self.rec['idm_log_tail']) + ')' if self.rec.get('idm_log_tail') else ''
+                return f'stalled: no new bytes for {human_time(prog["seconds_since_progress"])}{hint}'
             self.save(state='downloading' if observed['raw_status'] == 1 else 'paused_or_queued')
             time.sleep(1)
 
