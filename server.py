@@ -62,11 +62,18 @@ def save(record):
     path = record_path(record['task_id'])
     tmp = path.with_suffix('.tmp')
     tmp.write_text(json.dumps(record, indent=2), encoding='utf-8')
+    for attempt in range(50):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            time.sleep(0.1)
     tmp.replace(path)
 
 
 def load(task_id):
-    return json.loads(record_path(task_id).read_text(encoding='utf-8'))
+    record_path(task_id)
+    return engine.read(task_id)
 
 
 def pid_alive(pid):

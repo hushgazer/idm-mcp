@@ -79,6 +79,11 @@ def find_curl():
 # ---------------------------------------------------------------- state files
 
 def read(task):
+    for attempt in range(50):
+        try:
+            return json.loads((STATE / (task + '.json')).read_text(encoding='utf-8'))
+        except (PermissionError, ValueError):
+            time.sleep(0.1)
     return json.loads((STATE / (task + '.json')).read_text(encoding='utf-8'))
 
 
@@ -86,6 +91,12 @@ def write(rec):
     path = STATE / (rec['task_id'] + '.json')
     tmp = path.with_suffix('.worker.tmp')
     tmp.write_text(json.dumps(rec, indent=2), encoding='utf-8')
+    for attempt in range(50):  # a reader (status check, antivirus) may hold the file for a moment
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.1)
     os.replace(tmp, path)
 
 
@@ -482,5 +493,6 @@ if __name__ == '__main__':
     except Exception as error:
         rec = read(sys.argv[1])
         rec.update(state='failed', error='Observer crashed: ' + type(error).__name__ + ': ' + str(error)[:200], updated=time.time())
+        rec['summary'] = summary(rec)
         write(rec)
         raise
