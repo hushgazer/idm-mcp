@@ -95,9 +95,13 @@ def launch_observer(task_id):
     exe = Path(sys.executable).with_name('pythonw.exe')
     if not exe.is_file():
         exe = Path(sys.executable)
-    subprocess.Popen([str(exe), str(BASE / 'engine.py'), task_id], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, close_fds=True,
-                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+    base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    args = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    cmd = [str(exe), str(BASE / 'engine.py'), task_id]
+    try:  # outlive the parent if the job allows breakaway; some hosts (CI runners) forbid it
+        subprocess.Popen(cmd, creationflags=base | subprocess.CREATE_BREAKAWAY_FROM_JOB, **args)
+    except OSError:
+        subprocess.Popen(cmd, creationflags=base, **args)
 
 
 def waiter(task_id):
