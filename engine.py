@@ -384,7 +384,7 @@ class Observer:
             if prog['stalled']:
                 hint = ' (IDM log: ' + ' / '.join(self.rec['idm_log_tail']) + ')' if self.rec.get('idm_log_tail') else ''
                 return f'stalled: no new bytes for {human_time(prog["seconds_since_progress"])}{hint}'
-            self.save(state='downloading' if observed['raw_status'] == 1 else 'paused_or_queued')
+            self.save(state='downloading' if observed['raw_status'] == 1 else ('finishing' if (prog['percent'] or 0) >= 100 else 'paused_or_queued'))
             time.sleep(1)
 
     # ---- curl
