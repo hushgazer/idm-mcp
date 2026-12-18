@@ -84,9 +84,13 @@ def pid_alive(pid):
 
 
 def launch_observer(task_id):
-    subprocess.Popen([sys.executable, str(BASE / 'engine.py'), task_id], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    # pythonw.exe never opens a console window; CREATE_NO_WINDOW also covers any console child it starts.
+    exe = Path(sys.executable).with_name('pythonw.exe')
+    if not exe.is_file():
+        exe = Path(sys.executable)
+    subprocess.Popen([str(exe), str(BASE / 'engine.py'), task_id], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True,
-                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
+                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW | subprocess.CREATE_BREAKAWAY_FROM_JOB)
 
 
 def waiter(task_id):
